@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ur">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crypto Futures Signal Dashboard</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--card:#121d30;--text:#eaf0fa;--muted:#9fb0c9;--line:#26364f;--green:#35d39a;--red:#ff687a;--yellow:#ffd166}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,-apple-system,sans-serif}
+header{padding:22px 16px 14px;background:linear-gradient(140deg,#132541,#0b1220)}h1{font-size:22px;margin:0 0 8px}p{margin:6px 0;color:var(--muted);font-size:14px}
+main{max-width:850px;margin:auto;padding:14px}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 14px}
+button,select{background:#20324e;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-size:15px}
+button{cursor:pointer;background:#2563eb;border-color:#2563eb}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px}
+.sym{font-weight:700;font-size:18px}.price{font-size:24px;font-weight:700;margin:10px 0}
+.signal{font-size:18px;font-weight:800;padding:7px 10px;border-radius:9px;display:inline-block;margin:6px 0}
+.long{background:#123d32;color:var(--green)}.short{background:#4b202c;color:var(--red)}.wait{background:#493d20;color:var(--yellow)}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.metric{background:#0c1525;padding:10px;border-radius:9px}.metric small{display:block;color:var(--muted);font-size:12px}.metric b{font-size:14px;overflow-wrap:anywhere}
+.status{padding:10px;color:var(--muted);font-size:13px}.warn{border:1px solid #755d28;background:#302817;padding:12px;border-radius:12px;margin:14px 0;font-size:13px;color:#f8df9b}
+footer{padding:20px 4px;color:var(--muted);font-size:12px;line-height:1.6}
+</style></head>
+<body>
+<header><main><h1>Crypto Futures Signal Dashboard</h1><p>Binance USD-M public market data · Signal-only · No orders/API keys</p></main></header>
+<main>
+<div class="bar"><label for="refresh">Auto refresh:</label><select id="refresh"><option value="0">Off</option><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="900">15 minutes</option></select><button onclick="scan()">Refresh signals</button></div>
+<div id="status" class="status">Loading market data…</div>
+<div class="cards" id="cards"></div>
+<div class="warn">یہ تکنیکی اشارے ہیں، یقینی پیش گوئی یا مالی مشورہ نہیں۔ Futures میں لیوریج سے پورا بیلنس ضائع ہو سکتا ہے۔ سگنل کو پہلے Demo/Paper Trading میں چیک کریں؛ اندھا دھند ٹریڈ نہ کریں۔</div>
+<footer>Rule-based scanner: 15m + 1h EMA20/EMA50 alignment, RSI(14), ATR(14). Uses last closed candle, not the currently forming candle. A WAIT signal means no setup found. Signals can change; check spread, fees, funding and your own risk before any trade.</footer>
+</main>
+<script>
+const symbols=["ETHUSDT","BTCUSDT","SOLUSDT"],API="https://fapi.binance.com/fapi/v1/klines";
+let timer;
+function fmt(x){return Number(x).toLocaleString(undefined,{maximumFractionDigits:4})}
+async function klines(s,i){let u=API+"?symbol="+s+"&interval="+i+"&limit=150";let r=await fetch(u);if(!r.ok)throw Error("Binance data unavailable ("+r.status+")");let a=await r.json();a.pop();return a.map(x=>({o:+x[1],h:+x[2],l:+x[3],c:+x[4]}))}
+function ema(v,p){if(v.length<p)return null;let e=v.slice(0,p).reduce((a,b)=>a+b,0)/p,k=2/(p+1);for(let x of v.slice(p))e=x*k+e*(1-k);return e}
+function rsi(v,p=14){let g=[],l=[];for(let i=1;i<v.length;i++){let d=v[i]-v[i-1];g.push(Math.max(d,0));l.push(Math.max(-d,0))}let ag=g.slice(-p).reduce((a,b)=>a+b,0)/p,al=l.slice(-p).reduce((a,b)=>a+b,0)/p;return al===0?100:100-100/(1+ag/al)}
+function atr(a,p=14){let t=[];for(let i=1;i<a.length;i++)t.push(Math.max(a[i].h-a[i].l,Math.abs(a[i].h-a[i-1].c),Math.abs(a[i].l-a[i-1].c)));return t.slice(-p).reduce((x,y)=>x+y,0)/p}
+async function analyze(s){let [a,b]=await Promise.all([klines(s,"15m"),klines(s,"1h")]),v=a.map(x=>x.c),w=b.map(x=>x.c),price=v.at(-1),e20=ema(v,20),e50=ema(v,50),h20=ema(w,20),h50=ema(w,50),rr=rsi(v),aa=atr(a),side="WAIT / no clear setup",entry=null,sl=null,t1=null,t2=null;
+if(e20>e50&&h20>h50&&price>e20&&rr>=50&&rr<=68){side="LONG";entry=price;sl=entry-1.5*aa;t1=entry+1.5*aa;t2=entry+2.5*aa}
+else if(e20<e50&&h20<h50&&price<e20&&rr>=32&&rr<=50){side="SHORT";entry=price;sl=entry+1.5*aa;t1=entry-1.5*aa;t2=entry-2.5*aa}
+return {s,price,rr,e20,e50,h20,h50,side,entry,sl,t1,t2}}
+function card(x){let cls=x.side==="LONG"?"long":x.side==="SHORT"?"short":"wait";return `<article class="card"><div class="sym">${x.s}</div><div class="price">${fmt(x.price)}</div><div class="signal ${cls}">${x.side}</div><p>RSI (14): ${x.rr.toFixed(1)}</p><p>15m EMA20/50: ${fmt(x.e20)} / ${fmt(x.e50)}</p><p>1h EMA20/50: ${fmt(x.h20)} / ${fmt(x.h50)}</p>${x.entry===null?'<p>Trend confirmation نہیں؛ انتظار کریں۔</p>':`<div class="metrics"><div class="metric"><small>Reference Entry</small><b>${fmt(x.entry)}</b></div><div class="metric"><small>ATR Stop idea</small><b>${fmt(x.sl)}</b></div><div class="metric"><small>Target 1 · 1.5 ATR</small><b>${fmt(x.t1)}</b></div><div class="metric"><small>Target 2 · 2.5 ATR</small><b>${fmt(x.t2)}</b></div></div>`}</article>`}
+async function scan(){document.getElementById("status").textContent="Binance public market data لایا جا رہا ہے…";try{let data=await Promise.all(symbols.map(analyze));document.getElementById("cards").innerHTML=data.map(card).join("");document.getElementById("status").textContent="Updated: "+new Date().toLocaleString()+" · آخری بند candle استعمال ہوئی ہے۔"}catch(e){document.getElementById("status").textContent="Error: "+e.message+" — نیٹ ورک یا API رسائی چیک کریں۔"}}
+function setTimer(){clearInterval(timer);let n=+document.getElementById("refresh").value;if(n)timer=setInterval(scan,n*1000)}
+document.getElementById("refresh").addEventListener("change",setTimer);scan();setTimer();
+</script></body></html>
